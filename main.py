@@ -120,7 +120,7 @@ class MyPlugin(Star):
         today_time = int(datetime.now(timezone(timedelta(hours=8))).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
 
         # 以 0 点时间戳 + 用户标识 作为随机种子，同人同天结果固定
-        seed = f"{today_time}|{openid}"
+        seed = f"{today_time}|{user_id}"
         rng = random.Random(seed)
         tarot_index = rng.randint(0, 21)
         tarot_size = rng.randint(0, 1)  # 0 正位，1 逆位
