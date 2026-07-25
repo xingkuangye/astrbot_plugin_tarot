@@ -11,9 +11,102 @@ import os
 class MyPlugin(Star):
     def __init__(self, context: Context, config: dict = None):
         super().__init__(context)
+        config = config or {}
+        self.beta_config = bool(config.get("beta_config", False))
 
-    
-    @filter.command("tarot",alice = {"塔罗牌", "ba塔罗牌", "tlp", "塔罗"})
+    async def _append_beta_notice(self, event: AstrMessageEvent, message: str) -> str:
+        """按配置附加测试版提示文案。"""
+        if not self.beta_config:
+            return message
+
+        msg_id = await self.get_kv_data("tarot_now_msg_id", 0) + 1
+        await self.put_kv_data("tarot_now_msg_id", msg_id)
+
+        try:
+            openid = event.message_obj.raw_message.group_openid
+        except AttributeError:
+            openid = event.get_sender_id()
+
+        message += f"""
+***
+> 您当前正在使用测试版本的AL_1S机器人
+> 如果您遇到了问题，请点击<qqbot-cmd-input text="/反馈 tarot.{msg_id} [在这里填写你想要反馈的内容]" show="反馈" reference="true" />
+> 如果您看到了不良信息，请点击<qqbot-cmd-input text="/举报 tarot.{msg_id} [在这里填写你想要举报的原因]" show="举报" reference="true" />
+> 感谢您的支持~
+> _测试ID：{openid}_"""
+        await self.put_kv_data(f"tarot.{msg_id}originmessage", message)
+
+        return message
+
+    async def _send_markdown_message(self, event: AstrMessageEvent, message: str):
+        """使用官方 API 发送 Markdown 消息。"""
+        payload = {
+            "msg_type": 2,
+            "msg_id": event.message_obj.message_id,
+            "markdown": {
+                "content": message,
+            },
+            "keyboard": {
+                "content": {
+                    "rows": [
+                        {
+                            "buttons": [
+                                {
+                                    "render_data": {"label": "🔮看看我的", "style": 1},
+                                    "action": {
+                                        "type": 2,
+                                        "permission": {"type": 2},
+                                        "data": "/tarot"
+                                    }
+                                },
+                                {
+                                    "render_data": {"label": "📋菜单", "style": 1},
+                                    "action": {
+                                        "type": 2,
+                                        "permission": {"type": 2},
+                                        "data": "/菜单"
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        }
+
+        if event.is_private_chat():
+            route = Route("POST", f"/v2/users/{event.message_obj.raw_message.author.user_openid}/messages")
+            await event.bot.api._http.request(route, json={**payload})
+        else:
+            await event.bot.api.post_group_message(
+                group_openid=event.message_obj.raw_message.group_openid,
+                **payload
+            )
+
+    async def _reply(self, event: AstrMessageEvent, message: str):
+        """统一回复流程：追加测试文案并发送 Markdown 消息。"""
+        message = await self._append_beta_notice(event, message)
+        await self._send_markdown_message(event, message)
+
+    @filter.command("get_origin_message", alias={"查询原消息", "查询消息"})
+    async def get_origin_message(self, event: AstrMessageEvent, message_id: str):
+        """[测试] 查询测试文案对应的原始消息。"""
+
+        if "tarot." not in message_id:
+            return
+        key = message_id
+        message = await self.get_kv_data(f"{key}originmessage", None)
+        if message is None:
+            chain = event.plain_result(f"未找到原始消息内容（ID: {key}）。")
+            chain.use_markdown_ = False
+            yield chain
+            return
+
+        chain = event.plain_result(f"原始消息内容（ID: {key}）：\n\n{message}")
+        chain.use_markdown_ = False
+        yield chain
+
+    @filter.command("tarot", alias={"塔罗牌", "ba塔罗牌", "tlp", "塔罗"})
     async def tarot(self, event: AstrMessageEvent):
         """抽取今日塔罗牌"""
         
